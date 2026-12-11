@@ -94,9 +94,13 @@ function outletName(url) {
   return hit ? OUTLETS[hit] : h;
 }
 
-const fmtTaipei = ts => new Date(ts).toLocaleString('zh-TW', {
-  timeZone: 'Asia/Taipei', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
-});
+// 自己組合格式，不依賴各環境的語系設定（有些環境日期和時間之間會沒有空格）
+const fmtTaipei = ts => {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Taipei', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date(ts)).map(x => [x.type, x.value]));
+  return `${p.month}/${p.day} ${p.hour}:${p.minute}`;
+};
 
 // ───────── 資料來源 ─────────
 async function fetchNaver(keyword) {
@@ -121,8 +125,18 @@ async function fetchNaver(keyword) {
   });
 }
 
+// 依關鍵字的文字判斷要搜尋哪一國的 Google News
+export function editionFor(keyword) {
+  if (/[\uAC00-\uD7AF]/.test(keyword)) return 'hl=ko&gl=KR&ceid=KR:ko';          // 韓文
+  if (/[\u3040-\u30FF]/.test(keyword)) return 'hl=ja&gl=JP&ceid=JP:ja';          // 日文（有假名）
+  if (/[\u4E00-\u9FFF]/.test(keyword)) return 'hl=zh-TW&gl=TW&ceid=TW:zh-Hant';  // 中文
+  return 'hl=en-US&gl=US&ceid=US:en';                                              // 英文和其他
+}
+
 async function fetchGoogle(keyword) {
-  const url = `https://news.google.com/rss/search?q=${encodeURIComponent(keyword)}&hl=ko&gl=KR&ceid=KR:ko`;
+  // 多個字的關鍵字（例如英文全名）加上引號，只找完整符合的
+  const q = /\s/.test(keyword) ? `"${keyword}"` : keyword;
+  const url = `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&${editionFor(keyword)}`;
   const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 news-radar' } });
   if (!res.ok) throw new Error(`Google News ${res.status}`);
   const xml = await res.text();
@@ -241,7 +255,7 @@ async function translate(clusters) {
 
   const input = todo.map((c, i) => ({ i, title: c.first.title, outlet: c.first.outlet, snippet: c.desc || '' }));
   const names = CONFIG.keywords.filter(k => k.zh).map(k => `「${k.ko}」一律譯為「${k.zh}」`).join('、');
-  const prompt = `以下是韓文新聞。請逐則翻譯成台灣用語的繁體中文：
+  const prompt = `以下是新聞（可能是韓文、日文、英文或中文）。請逐則翻譯成台灣用語的繁體中文（原本就是繁體中文的保持原樣）：
 - zh_title：翻譯後的標題（保留 [獨家] 等標記${names ? `，人名${names}` : ''}）
 - summary：1～2 句繁體中文大綱，說明這則新聞的重點（作品名稱、日期、活動、地點等具體資訊要保留）；若 snippet 是空的，就只根據標題寫，不要自行推測沒寫到的內容
 
