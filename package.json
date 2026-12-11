@@ -1,0 +1,16 @@
+{
+  "name": "news-radar",
+  "version": "1.0.0",
+  "description": "新聞雷達",
+  "scripts": {
+    "start": "node tracker.js",
+    "test": "DRY_RUN=1 STATE_FILE=/tmp/test-seen.json node tracker.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "fast-xml-parser": "^4.5.7"
+  },
+  "type": "module"
+}
