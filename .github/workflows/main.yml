@@ -1,0 +1,41 @@
+name: news radar
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: radar
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      # 紀錄檔存在 Actions 的快取裡，不會寫進公開的 repo
+      - uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: radar-state-${{ github.run_id }}
+          restore-keys: radar-state-
+      - run: node tracker.js
+        timeout-minutes: 3
+        env:
+          KEYWORDS: ${{ secrets.KEYWORDS }}
+          LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
+          LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      - uses: actions/cache/save@v4
+        with:
+          path: data
+          key: radar-state-${{ github.run_id }}-${{ github.run_attempt }}
