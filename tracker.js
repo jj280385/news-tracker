@@ -21,8 +21,8 @@ const CONFIG = {
   clusterWindowHours: 72,
   // 紀錄保留天數（超過就清掉，避免檔案一直變大）
   keepDays: 14,
-  // 第一次執行時，只推送最近幾小時的新聞，避免一次洗版
-  firstRunHours: 24,
+  // 只推送發布時間在這幾小時以內的新聞，比這更舊的只記錄、不推送
+  maxAgeHours: Number(process.env.MAX_AGE_HOURS || 6),
   stateFile: process.env.STATE_FILE ||
     path.join(path.dirname(fileURLToPath(import.meta.url)), 'data', 'seen.json'),
   naverId: process.env.NAVER_CLIENT_ID,
@@ -135,7 +135,7 @@ export function editionFor(keyword) {
 
 async function fetchGoogle(keyword) {
   // 多個字的關鍵字（例如英文全名）加上引號，只找完整符合的
-  const q = /\s/.test(keyword) ? `"${keyword}"` : keyword;
+  const q = (/\s/.test(keyword) ? `"${keyword}"` : keyword) + ' when:1d'; // when:1d = 只搜尋最近一天
   const url = `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&${editionFor(keyword)}`;
   const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 news-radar' } });
   if (!res.ok) throw new Error(`Google News ${res.status}`);
@@ -169,7 +169,7 @@ function saveState(state) {
 
 // ───────── 核心：去重 + 歸組 ─────────
 export function processItems(items, state, now = Date.now()) {
-  const firstRun = state.clusters.length === 0 && Object.keys(state.urls).length === 0;
+  const cutoff = now - CONFIG.maxAgeHours * 3600e3;
   const windowMs = CONFIG.clusterWindowHours * 3600e3;
   const touched = new Set();
 
@@ -206,7 +206,8 @@ export function processItems(items, state, now = Date.now()) {
         articleUrl: it.via === 'Naver' ? it.url : null,
         outlets: [it.outlet],
         exclusive: isExclusive(it.title),
-        notified: false,
+        // 太舊的新聞：記錄起來避免之後重複出現，但不推送
+        notified: it.time < cutoff,
         lastSeen: now,
       };
       state.clusters.push(c);
@@ -215,9 +216,7 @@ export function processItems(items, state, now = Date.now()) {
   }
 
   // 要通知的：還沒通知過的新組；第一次執行時只取最近 N 小時
-  const cutoff = now - CONFIG.firstRunHours * 3600e3;
-  const toNotify = state.clusters.filter(c => !c.notified && (!firstRun || c.first.time >= cutoff));
-  for (const c of state.clusters) if (!c.notified && firstRun && c.first.time < cutoff) c.notified = true;
+  const toNotify = state.clusters.filter(c => !c.notified);
 
   // 清理過期紀錄
   const keepMs = CONFIG.keepDays * 86400e3;
